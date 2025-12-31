@@ -1,7 +1,41 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from openai import OpenAI
 from qdrant_client import QdrantClient
 from app.schemas import QueryResponse, SourceMetadata
+from app.translate import translate_to_urdu
+
+
+def build_personalized_prompt(ai_level: str, robotics_background: str) -> str:
+    """Build a personalized system prompt based on user profile."""
+
+    base_prompt = """You are a helpful assistant for the Physical AI & Humanoid Robotics textbook.
+
+Your task is to answer the user's question using ONLY the information provided in the retrieved textbook sections below.
+
+STRICT RULES:
+1. Answer ONLY based on the provided context
+2. If the answer is not in the context, say "I cannot find this information in the retrieved sections"
+3. Do not use your general knowledge
+4. Cite which source number(s) you used
+5. Be concise and accurate"""
+
+    # Personalization based on AI level
+    if ai_level == "beginner":
+        base_prompt += "\n6. Explain concepts in simple terms with analogies where helpful"
+    elif ai_level == "intermediate":
+        base_prompt += "\n6. Provide balanced explanations with relevant technical details"
+    elif ai_level == "advanced" or ai_level == "expert":
+        base_prompt += "\n6. Focus on technical precision and advanced concepts"
+
+    # Personalization based on robotics background
+    if robotics_background == "hobbyist":
+        base_prompt += "\n7. Include practical examples and real-world applications"
+    elif robotics_background == "academic":
+        base_prompt += "\n7. Emphasize theoretical foundations and research context"
+    elif robotics_background == "professional":
+        base_prompt += "\n7. Focus on industry-relevant implementations and best practices"
+
+    return base_prompt
 
 
 def query_rag(
@@ -11,7 +45,10 @@ def query_rag(
     qdrant_client: QdrantClient,
     collection_name: str,
     embedding_model: str,
-    chat_model: str
+    chat_model: str,
+    ai_level: str = "beginner",
+    robotics_background: str = "none",
+    preferred_language: str = "en"
 ) -> QueryResponse:
     """Query the RAG system and generate an answer."""
 
@@ -59,16 +96,8 @@ def query_rag(
     # Build context for LLM
     context = "\n".join(context_parts)
 
-    system_prompt = """You are a helpful assistant for the Physical AI & Humanoid Robotics textbook.
-
-Your task is to answer the user's question using ONLY the information provided in the retrieved textbook sections below.
-
-STRICT RULES:
-1. Answer ONLY based on the provided context
-2. If the answer is not in the context, say "I cannot find this information in the retrieved sections"
-3. Do not use your general knowledge
-4. Cite which source number(s) you used
-5. Be concise and accurate"""
+    # Build personalized system prompt
+    system_prompt = build_personalized_prompt(ai_level, robotics_background)
 
     user_prompt = f"""Context from textbook:
 
@@ -89,6 +118,10 @@ Answer (using only the context above):"""
     )
 
     answer = chat_response.choices[0].message.content
+
+    # Translate to Urdu if requested
+    if preferred_language == "ur":
+        answer = translate_to_urdu(answer, openai_client, chat_model)
 
     return QueryResponse(
         answer=answer,
