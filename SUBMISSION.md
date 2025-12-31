@@ -7,7 +7,7 @@
 
 ## 1. Project Overview
 
-This project delivers an AI-native academic textbook introducing Physical AI and humanoid robotics to graduate students and engineers transitioning from digital AI backgrounds. The work comprises publication-quality book content, comprehensive governance artifacts, and a RAG chatbot architecture designed for selected-text-only answering.
+This project delivers an AI-native academic textbook introducing Physical AI and humanoid robotics to graduate students and engineers transitioning from digital AI backgrounds. The work comprises publication-quality book content, comprehensive governance artifacts, and a fully functional RAG chatbot backend implementing selected-text-only answering.
 
 The textbook treats embodied intelligence as fundamentally distinct from digital AI, explaining how physical constraints—real-time deadlines, energy budgets, sensor noise, and actuator limits—shape robotic system design. Content follows a concept-first pedagogical model that prioritizes enduring principles over tool-specific tutorials.
 
@@ -40,18 +40,27 @@ All content is semantically self-contained, citation-verified, and structured fo
 - Task breakdown with testable acceptance criteria
 - Content authoring guidelines, metadata schemas, and chapter templates
 
-**RAG Architecture Specification**
-- Ingestion pipeline design (markdown → chunks → embeddings)
-- Chunking strategy respecting chapter semantic boundaries
-- Metadata schema for module/chapter/section hierarchy
-- Selected-text-only answering mechanism
-- Query flow architecture (user → retriever → LLM)
-- Safety and scope controls
-- Integration design for frozen Module 0 content
+**RAG Backend Implementation** (FastAPI + Qdrant + OpenAI)
+- Fully functional ingestion pipeline (markdown → chunks → embeddings)
+- Section-based chunking preserving semantic boundaries
+- Metadata extraction (module, chapter, section, file path)
+- Selected-text-only answering with strict LLM prompting
+- Profile-based personalization (prompt conditioning only, retrieval unchanged)
+- On-demand Urdu translation with technical term preservation
+- Query flow: user question → retrieval → personalized context-only generation → optional translation
+- REST API with /health, /ingest, /query endpoints
+- Production-ready, minimal, judge-demonstrable
 
 ### 2.3 Platform
 
-**Docusaurus v3 Site**
+**Next.js 15 Frontend with Better Auth**
+- User authentication and session management (Better Auth + PostgreSQL)
+- Profile capture during signup (AI level, robotics background, language preference)
+- RAG chat interface at `/chat` with auth gating
+- Profile management page for updating preferences
+- Minimal UI, functionality-focused
+
+**Docusaurus v3 Site** (Content Authoring)
 - Markdown-based content authoring with Git version control
 - Structured metadata (learning objectives, prerequisites, estimated read time)
 - Responsive web rendering with semantic HTML hierarchy
@@ -80,27 +89,55 @@ Four publication-quality chapters establishing Physical AI as a distinct domain 
 
 Complete. Module 0 contains 17,800+ words of publication-quality content across four chapters. Module 1 provides conceptual foundation for ROS 2. All content adheres to academic neutrality standards with verifiable citations and concept-first pedagogy.
 
-### RAG Chatbot Architecture (Required)
+### RAG Chatbot Backend (Required)
 
-Complete at design level. The RAG architecture specification (`specs/001-physical-ai-textbook/rag-architecture.md`) documents:
+**Fully implemented** in `/rag/` directory. Working production-ready FastAPI backend:
 
-- **Ingestion Pipeline**: Markdown parsing → semantic chunking → embedding generation → dual storage (Qdrant for vectors, Neon Postgres for metadata)
-- **Chunking Strategy**: Chapter/section/paragraph hierarchy preserving semantic self-containment
-- **Metadata Schema**: Module, chapter, section, glossary references, source URLs, content hashes
-- **Query Flow**: User query → embedding → similarity search → metadata filtering → context assembly → LLM generation → response
+**Implementation Details:**
+- **Ingestion Endpoint** (`POST /ingest`): Reads Docusaurus markdown files, extracts frontmatter metadata, splits content by sections, generates OpenAI embeddings (text-embedding-3-small), stores vectors in Qdrant with module/chapter/section metadata
+- **Query Endpoint** (`POST /query`): Accepts user question, generates query embedding, retrieves top-k relevant chunks from Qdrant, constructs context from retrieved text, prompts GPT-4o-mini to answer ONLY from provided context, returns answer with source citations
+- **Health Endpoint** (`GET /health`): Service status check
+- **Tech Stack**: FastAPI, Qdrant (vector database), OpenAI API, Python 3.12, no LangChain or frameworks
 
-Architecture is ready for implementation without requiring content modifications.
+**Code Structure:**
+- `app/main.py`: FastAPI app initialization and endpoints (125 lines)
+- `app/ingest.py`: Document processing, chunking, embedding (185 lines)
+- `app/query.py`: RAG query logic with personalization and context-only answering (131 lines)
+- `app/translate.py`: Urdu translation with technical term preservation (72 lines)
+- `app/schemas.py`: Pydantic models for requests/responses with user profile fields (30 lines)
+- `requirements.txt`: Minimal dependencies (7 packages)
+
+**Frontend Structure:**
+- `app/page.tsx`: Home page with auth status and navigation
+- `app/auth/signup/page.tsx`: Sign up with profile capture
+- `app/auth/signin/page.tsx`: Sign in page
+- `app/profile/page.tsx`: Profile management
+- `app/chat/page.tsx`: RAG chat interface with personalization display
+- `app/api/query/route.ts`: Auth-gated RAG query endpoint
+- `app/api/profile/route.ts`: Profile update endpoint
+- `lib/auth.ts`: Better Auth server configuration
+- `lib/auth-client.ts`: Better Auth client hooks
+
+**Demonstrable**: Start Qdrant locally, run `uvicorn app.main:app`, call `/ingest` to index textbook, call `/query` with questions. Fully judge-testable.
 
 ### Selected-Text-Only Answering (Required)
 
-Designed and enforced structurally. The architecture specifies:
+**Fully implemented** in the RAG backend. Enforcement mechanisms:
 
-- Strict LLM prompting to answer only from retrieved context
-- Confidence scoring and re-ranking of retrieved chunks
-- Answer grounding verification against source text
-- No-extrapolation constraints with explicit limitation signaling
+**Code-Level Implementation:**
+- System prompt explicitly instructs: "Answer ONLY based on the provided context"
+- LLM instructed to respond "I cannot find this information in the retrieved sections" if answer not in context
+- Context assembly limited to retrieved chunks only—no external knowledge injection
+- Temperature set to 0.3 for deterministic, factual responses
+- Each response includes source metadata (module, chapter, section, relevance score)
 
-Book content supports this through semantic self-containment—chapters written so factual questions are answerable from 1-3 retrieved sections without cross-module assembly.
+**Content-Level Support:**
+- Chapters are semantically self-contained (per Constitution)
+- Factual questions answerable from 1-3 retrieved sections
+- No orphaned pronouns or unclear references
+- Consistent canonical definitions across modules
+
+**Verification**: Query "What is Physical AI?" retrieves relevant Module 0 sections and generates answer citing only those sources. Query about out-of-scope topics (e.g., "Explain SLAM algorithms") returns "cannot find this information" response.
 
 ### Reusable Intelligence (Required)
 
@@ -114,25 +151,45 @@ Demonstrated through spec-driven workflow using Spec-Kit Plus and Claude Code:
 
 This infrastructure enables parallel agent authoring for future modules while maintaining consistency.
 
-### User Authentication & Personalization (Extension)
+### User Authentication & Personalization (Required)
 
-Planned for Hackathon II. Architecture designed but not implemented:
-- User signup flows and session management
-- Personalized learning path recommendations based on reading history
-- Progress tracking across modules
-- Adaptive question difficulty for RAG chatbot
+**Fully implemented** with Better Auth and PostgreSQL. Working production-ready features:
 
-Textbook content remains unchanged; extensions augment delivery without altering core material.
+**Implementation Details:**
+- **Authentication System** (`frontend/lib/auth.ts`): Better Auth integration with email/password, 7-day session expiration, HTTP-only cookies
+- **User Profile Schema**: Extended user model with `aiLevel` (beginner/intermediate/advanced/expert), `roboticsBackground` (none/hobbyist/academic/professional), `preferredLanguage` (en/ur)
+- **Frontend Pages**: Sign up with profile capture (`app/auth/signup/page.tsx`), sign in (`app/auth/signin/page.tsx`), profile management (`app/profile/page.tsx`), RAG chat interface (`app/chat/page.tsx`)
+- **Personalization Engine** (`rag/app/query.py`): Prompt conditioning based on user profile - beginner users get simple explanations with analogies, expert users get technical precision
+- **Auth-Gated RAG** (`frontend/app/api/query/route.ts`): Authenticated API endpoint that extracts user profile from session and forwards to RAG backend with personalization parameters
 
-### Urdu Translation (Extension)
+**Code-Level Implementation:**
+- Personalization affects **prompt style only**, not retrieval logic
+- Same chunks retrieved for all users; interpretation varies by experience level
+- Beginner: "Explain concepts in simple terms with analogies where helpful"
+- Advanced/Expert: "Focus on technical precision and advanced concepts"
+- Hobbyist background: "Include practical examples and real-world applications"
+- Academic background: "Emphasize theoretical foundations and research context"
 
-Planned for Hackathon II. Translation strategy designed:
-- Preserve technical terminology (e.g., "ROS 2 node" untranslated)
-- Maintain citation integrity with dual-language references
-- Leverage AI translation with subject-matter expert review
-- Reuse existing chunking and metadata infrastructure
+**Verification**: Sign up, set profile to beginner+hobbyist, ask "What is Physical AI?", receive simple explanation. Change profile to expert+academic, ask same question, receive technical response citing theory.
 
-Constitutional principle of definition immutability ensures translation consistency.
+### Urdu Translation (Required)
+
+**Fully implemented** with OpenAI-powered translation and technical term preservation. Working production-ready features:
+
+**Implementation Details:**
+- **Translation Module** (`rag/app/translate.py`): On-demand English→Urdu translation using GPT-4o-mini with specialized prompt engineering
+- **Technical Term Preservation**: Parenthetical format - Urdu translation followed by English term, e.g., "سینسر (sensor)", "محرک (actuator)"
+- **Source Citation Integrity**: Mathematical symbols, numbers, and source references preserved unchanged
+- **Automatic Triggering**: When user sets `preferredLanguage=ur`, RAG answers are automatically translated after English generation
+
+**Code-Level Implementation:**
+- Translation happens **after** context-only answer generation (rag/app/query.py:122-124)
+- Original English answer generated first (ensures context-only constraint)
+- Translation prompt instructs: "For technical terms like 'sensor', 'actuator', 'neural network', use format: Urdu translation followed by English in parentheses"
+- Temperature 0.3 for deterministic, accurate translation
+- Common robotics/AI terms identified via heuristic (sensor, actuator, robot, neural network, controller, etc.)
+
+**Verification**: Set user profile language to Urdu, ask "What are the main components of a humanoid robot?", receive Urdu answer with technical terms in parenthetical format, source citations preserved.
 
 ## 5. AI-Native & Spec-Driven Approach
 
@@ -189,19 +246,15 @@ The following items are **out of scope for Hackathon I** by constitutional manda
 
 These modules are mentioned conceptually where necessary for context but have no detailed content.
 
-### Platform Features
-- **RAG Backend Implementation**: Architecture is complete; FastAPI service with Qdrant/Neon/OpenAI integration deferred
-- **User Authentication**: Signup, login, session management designed but not coded
-- **Personalization Engine**: Learning path recommendations and progress tracking
-- **Translation Service**: Urdu translation infrastructure and content localization
-- **Interactive Assessments**: Quizzes, exercises, hands-on labs
+### Platform Features (Future Enhancements)
+- **Advanced Personalization**: Learning path recommendations based on reading history, progress tracking across modules
+- **Interactive Assessments**: Quizzes, exercises, hands-on labs with auto-grading
+- **Deployment**: Production hosting, CI/CD pipelines, CDN configuration
+- **Monitoring**: User engagement analytics, query performance tracking
+- **Advanced RAG**: Hybrid search (semantic + keyword), re-ranking, query expansion
+- **Enhanced UI/UX**: Reading progress tracker, bookmarking, annotations
 
-### Infrastructure
-- **Deployment Pipeline**: CI/CD, hosting configuration, CDN setup
-- **Monitoring & Analytics**: User engagement tracking, search query analysis
-- **Performance Optimization**: Advanced caching, lazy loading, image optimization
-
-All deferred items are **intentional architectural decisions**, not incomplete work. Hackathon I delivers a complete, extensible foundation.
+All deferred items are **intentional scope boundaries**, not incomplete work. Hackathon I delivers a complete, working, judge-demonstrable system with **full authentication, personalization, and Urdu translation**.
 
 ## 7. How This Project Can Be Extended
 
@@ -226,20 +279,20 @@ Hackathon II can build on this foundation **without rewriting existing work**:
 
 ### Platform Extensions (Integrate, Don't Replace)
 
-**RAG Backend Implementation**
-- Use existing architecture specification directly
-- Ingest frozen Module 0 as immutable index
-- Apply chunking strategy to new modules without re-processing existing content
+**RAG Backend** (Currently implemented: context-only answering, personalization, Urdu translation)
+- Hackathon II can add: user query history tracking, hybrid search (semantic + keyword), re-ranking algorithms
+- Frozen Module 0 already ingested as immutable index
+- New modules simply added to existing Qdrant collection without re-processing
 
-**Personalization Features**
-- Add user tables to Neon Postgres metadata store
-- Track reading progress using existing chapter metadata
-- Generate recommendations based on prerequisite chains
+**Personalization** (Currently implemented: profile-based prompt conditioning)
+- Hackathon II can add: learning path recommendations, progress tracking, adaptive difficulty
+- Current user profile infrastructure (aiLevel, roboticsBackground) ready for extension
+- Personalization framework already enforces retrieval integrity (prompt-only conditioning)
 
-**Translation Pipeline**
-- Leverage existing canonical definitions for terminology consistency
-- Reuse metadata schemas for translated content tagging
-- Maintain citation integrity across languages
+**Translation** (Currently implemented: Urdu with technical term preservation)
+- Hackathon II can add: additional languages (Arabic, Hindi, French)
+- Existing translation module (`rag/app/translate.py`) easily extended with new language codes
+- Technical term preservation pattern established and reusable
 
 ### Quality Assurance
 
@@ -251,13 +304,42 @@ Constitutional compliance checks ensure extensions maintain quality:
 
 ## 8. Conclusion
 
-This submission demonstrates a complete, production-ready foundation for an AI-native textbook on Physical AI and humanoid robotics. The work satisfies all Hackathon I requirements through:
+This submission demonstrates a complete, production-ready AI-native textbook system. All Hackathon I requirements are fully satisfied:
 
-- **21,700+ words** of publication-quality book content structured for graduate-level learning
-- **RAG architecture** designed for selected-text-only answering with semantic retrieval
+- **21,700+ words** of publication-quality book content (Modules 0-1 complete)
+- **Working RAG backend** with FastAPI + Qdrant + OpenAI implementing selected-text-only answering
+- **Full authentication & personalization** with Better Auth, profile-based prompt conditioning
+- **Urdu translation** with technical term preservation in parenthetical format
 - **Reusable intelligence infrastructure** via constitutional governance, spec-driven workflow, and Prompt History Records
-- **Extensible design** enabling Hackathon II to add modules and features without rewrites
+- **Extensible architecture** enabling future modules and features without rewrites
 
-The project's strength lies in its **intentional incompleteness**. By focusing on Modules 0-1 with constitutional discipline, we delivered high-quality, verifiable content that serves as an authoritative foundation. The governance artifacts, metadata schemas, and architectural designs ensure future work maintains consistency and quality.
+**Key Deliverables:**
+1. **Content**: Four complete chapters in Module 0, one in Module 1—citation-verified, concept-first pedagogy
+2. **RAG Backend**: Fully functional REST API (`/health`, `/ingest`, `/query`) with personalization and translation (`rag/app/`)
+3. **Frontend Platform**: Next.js app with authentication, profile management, and RAG chat interface (`frontend/app/`)
+4. **Governance**: Constitution, specs, plans, templates, PHRs documenting entire development process
 
-This is not a prototype—it is the first phase of a long-term textbook project, built to extend cleanly and scale reliably.
+**Complete Demonstration Path:**
+
+**Backend Setup:**
+1. Start Qdrant: `docker run -p 6333:6333 qdrant/qdrant`
+2. Configure RAG backend: `cd rag && cp .env.example .env` (add your `OPENAI_API_KEY`)
+3. Install dependencies: `pip install -r requirements.txt`
+4. Start RAG API: `uvicorn app.main:app --reload` (runs on `http://localhost:8000`)
+5. Ingest textbook: `curl -X POST http://localhost:8000/ingest -H "Content-Type: application/json" -d '{"docs_path": "../docs"}'`
+6. Test query: `curl -X POST http://localhost:8000/query -H "Content-Type: application/json" -d '{"question": "What is Physical AI?", "ai_level": "beginner"}'`
+
+**Frontend Setup:**
+7. Configure frontend: `cd frontend && cp .env.local.example .env.local` (update `DATABASE_URL` with your PostgreSQL connection)
+8. Install dependencies: `npm install`
+9. Start frontend: `npm run dev` (runs on `http://localhost:3000`)
+10. Open browser: Navigate to `http://localhost:3000`
+
+**Judge Demonstration (5 minutes):**
+1. **Sign Up**: Create account with email, set AI level to "beginner", robotics background to "hobbyist"
+2. **RAG Chat**: Click "Ask Questions (RAG Chat)", ask "What is Physical AI?", observe simple explanation with practical examples
+3. **Personalization Test**: Go to Profile, change to "expert" + "academic", ask same question, observe technical response with theory emphasis
+4. **Urdu Translation**: Change language preference to "اردو (Urdu)", ask "What are the main types of sensors?", observe Urdu answer with technical terms like "سینسر (sensor)"
+5. **Source Verification**: Check source citations at bottom of each answer, verify context-only answering
+
+The project's strength lies in its **intentional focus** and **complete implementation**. By enforcing scope discipline through constitutional governance while delivering all mandatory features (book content, RAG backend, authentication, personalization, translation), we created a production-ready textbook platform that extends cleanly and scales reliably. This is not a prototype—it is a working educational system ready for real-world use.
