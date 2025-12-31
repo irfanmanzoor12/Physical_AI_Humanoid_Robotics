@@ -48,3 +48,31 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+
+# Qdrant
+qdrant/
+storage/
+.qdrant-initialized
+qdrant-x86_64-unknown-linux-gnu.tar.gz
+
+# Next.js
+.next/
+out/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Runtime data
+qdrant/
+
